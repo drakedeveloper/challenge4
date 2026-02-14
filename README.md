@@ -1,3 +1,5 @@
+frontend already exists , we didn't use any framework as it was not required in the problem statement , check upload-demo.html.
+
 # Secure File Upload System
 
 This project implements a secure, efficient file upload flow that matches the challenge requirements: size limits, type validation, deduplication, auto-cleanup, and clear error handling.
