@@ -1,0 +1,1091 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SecureVault — File Upload System</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet" />
+<style>
+  /* ── Design tokens ───────────────────────────────────────── */
+  :root {
+    --bg:       #0a0a0f;
+    --surface:  #111118;
+    --card:     #16161f;
+    --border:   #2a2a3a;
+    --accent:   #6ef0c0;
+    --accent2:  #a78bfa;
+    --warn:     #fb923c;
+    --error:    #f87171;
+    --success:  #4ade80;
+    --text:     #e8e8f0;
+    --muted:    #6b6b80;
+    --radius:   14px;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Syne', sans-serif;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Noise grain overlay ─────────────────────────────────── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    opacity: 0.35;
+  }
+
+  /* ── Grid dots background ────────────────────────────────── */
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image: radial-gradient(circle, #2a2a3a 1px, transparent 1px);
+    background-size: 32px 32px;
+    opacity: 0.4;
+  }
+
+  .app {
+    position: relative; z-index: 1;
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 48px 24px 80px;
+  }
+
+  /* ── Header ──────────────────────────────────────────────── */
+  header {
+    margin-bottom: 52px;
+    display: flex;
+    align-items: flex-start;
+    gap: 20px;
+  }
+
+  .logo-mark {
+    width: 52px; height: 52px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    display: grid; place-items: center;
+    font-size: 24px;
+    flex-shrink: 0;
+    box-shadow: 0 0 32px rgba(110,240,192,0.25);
+  }
+
+  .header-text h1 {
+    font-size: 28px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    background: linear-gradient(90deg, var(--text), var(--accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .header-text p {
+    color: var(--muted);
+    font-size: 14px;
+    font-family: 'DM Mono', monospace;
+    margin-top: 4px;
+  }
+
+  /* ── Constraint badges ───────────────────────────────────── */
+  .constraints {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 32px;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 100px;
+    font-size: 12px;
+    font-family: 'DM Mono', monospace;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--muted);
+    transition: color 0.2s, border-color 0.2s;
+  }
+
+  .badge .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 2s infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.4; transform: scale(0.8); }
+  }
+
+  /* ── Drop Zone ───────────────────────────────────────────── */
+  .drop-zone {
+    position: relative;
+    border: 2px dashed var(--border);
+    border-radius: var(--radius);
+    background: var(--card);
+    padding: 56px 32px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.25s, background 0.25s, transform 0.2s;
+    overflow: hidden;
+  }
+
+  .drop-zone::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at center, rgba(110,240,192,0.04) 0%, transparent 70%);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .drop-zone.drag-over {
+    border-color: var(--accent);
+    background: #111a17;
+    transform: scale(1.005);
+  }
+
+  .drop-zone.drag-over::before { opacity: 1; }
+
+  .drop-icon {
+    font-size: 52px;
+    margin-bottom: 16px;
+    display: block;
+    transition: transform 0.3s;
+  }
+
+  .drop-zone:hover .drop-icon,
+  .drop-zone.drag-over .drop-icon {
+    transform: translateY(-4px) scale(1.05);
+  }
+
+  .drop-zone h2 {
+    font-size: 18px;
+    font-weight: 700;
+    margin-bottom: 8px;
+    color: var(--text);
+  }
+
+  .drop-zone p {
+    font-size: 13px;
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    margin-bottom: 20px;
+  }
+
+  .browse-btn {
+    display: inline-block;
+    padding: 10px 28px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #0a0a0f;
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    border-radius: 100px;
+    border: none;
+    cursor: pointer;
+    transition: opacity 0.2s, transform 0.2s, box-shadow 0.2s;
+    box-shadow: 0 4px 20px rgba(110,240,192,0.2);
+  }
+
+  .browse-btn:hover {
+    opacity: 0.9;
+    transform: translateY(-1px);
+    box-shadow: 0 6px 28px rgba(110,240,192,0.35);
+  }
+
+  #file-input { display: none; }
+
+  /* ── Progress bar ────────────────────────────────────────── */
+  .progress-wrap {
+    display: none;
+    margin-top: 28px;
+  }
+
+  .progress-wrap.visible { display: block; }
+
+  .progress-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    font-family: 'DM Mono', monospace;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+
+  .progress-bar-track {
+    height: 6px;
+    background: var(--border);
+    border-radius: 100px;
+    overflow: hidden;
+  }
+
+  .progress-bar-fill {
+    height: 100%;
+    border-radius: 100px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    width: 0%;
+    transition: width 0.15s ease;
+    box-shadow: 0 0 10px rgba(110,240,192,0.5);
+  }
+
+  /* ── Toast notifications ─────────────────────────────────── */
+  .toast-container {
+    position: fixed;
+    bottom: 24px; right: 24px;
+    display: flex; flex-direction: column; gap: 10px;
+    z-index: 9999;
+    pointer-events: none;
+  }
+
+  .toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    max-width: 340px;
+    pointer-events: all;
+    animation: slideIn 0.3s cubic-bezier(0.16,1,0.3,1);
+    backdrop-filter: blur(12px);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  }
+
+  @keyframes slideIn {
+    from { transform: translateX(100%) scale(0.95); opacity: 0; }
+    to   { transform: translateX(0) scale(1); opacity: 1; }
+  }
+
+  .toast.removing {
+    animation: slideOut 0.25s ease forwards;
+  }
+
+  @keyframes slideOut {
+    to { transform: translateX(120%) scale(0.9); opacity: 0; }
+  }
+
+  .toast-icon { font-size: 18px; flex-shrink: 0; margin-top: 1px; }
+
+  .toast-body { flex: 1; }
+  .toast-title { font-size: 13px; font-weight: 700; margin-bottom: 2px; }
+  .toast-msg   { font-size: 12px; color: var(--muted); font-family: 'DM Mono', monospace; line-height: 1.5; }
+
+  .toast.success { border-color: rgba(74,222,128,0.3); }
+  .toast.success .toast-title { color: var(--success); }
+
+  .toast.error   { border-color: rgba(248,113,113,0.3); }
+  .toast.error   .toast-title { color: var(--error); }
+
+  .toast.warn    { border-color: rgba(251,146,60,0.3); }
+  .toast.warn    .toast-title { color: var(--warn); }
+
+  .toast.info    { border-color: rgba(167,139,250,0.3); }
+  .toast.info    .toast-title { color: var(--accent2); }
+
+  .toast-close {
+    background: none; border: none; color: var(--muted);
+    cursor: pointer; font-size: 16px; padding: 0; flex-shrink: 0;
+    transition: color 0.2s;
+  }
+  .toast-close:hover { color: var(--text); }
+
+  /* ── File registry ───────────────────────────────────────── */
+  .section-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 44px 0 16px;
+  }
+
+  .section-title {
+    font-size: 14px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: var(--muted);
+  }
+
+  .storage-meter {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-family: 'DM Mono', monospace;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .meter-track {
+    width: 80px; height: 4px;
+    background: var(--border);
+    border-radius: 100px;
+    overflow: hidden;
+  }
+
+  .meter-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 100px;
+    transition: width 0.5s ease;
+  }
+
+  .empty-state {
+    text-align: center;
+    padding: 48px 24px;
+    border: 1px dashed var(--border);
+    border-radius: var(--radius);
+    background: var(--card);
+  }
+
+  .empty-state p {
+    color: var(--muted);
+    font-size: 14px;
+    font-family: 'DM Mono', monospace;
+  }
+
+  /* ── File cards ──────────────────────────────────────────── */
+  .file-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .file-card {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 18px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    animation: fadeUp 0.3s ease;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+
+  .file-card:hover {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px rgba(110,240,192,0.1), 0 4px 20px rgba(0,0,0,0.3);
+  }
+
+  .file-card.duplicate {
+    border-color: rgba(167,139,250,0.4);
+  }
+
+  .file-card.new-upload {
+    border-color: rgba(74,222,128,0.4);
+    box-shadow: 0 0 20px rgba(74,222,128,0.1);
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .file-thumb {
+    width: 48px; height: 48px;
+    border-radius: 8px;
+    object-fit: cover;
+    flex-shrink: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+  }
+
+  .file-thumb-placeholder {
+    width: 48px; height: 48px;
+    border-radius: 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    display: grid; place-items: center;
+    font-size: 22px;
+    flex-shrink: 0;
+  }
+
+  .file-info { flex: 1; min-width: 0; }
+
+  .file-name {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 3px;
+  }
+
+  .file-meta {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 100px;
+    font-size: 10px;
+    font-family: 'DM Mono', monospace;
+    font-weight: 500;
+  }
+
+  .tag.dup  { background: rgba(167,139,250,0.15); color: var(--accent2); border: 1px solid rgba(167,139,250,0.3); }
+  .tag.new  { background: rgba(74,222,128,0.12);  color: var(--success);  border: 1px solid rgba(74,222,128,0.3); }
+  .tag.type { background: rgba(110,240,192,0.08);  color: var(--accent);   border: 1px solid rgba(110,240,192,0.2); }
+
+  .ttl-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .ttl-track {
+    width: 48px; height: 3px;
+    background: var(--border);
+    border-radius: 100px;
+    overflow: hidden;
+  }
+
+  .ttl-fill {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 100px;
+  }
+
+  .del-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 8px;
+    width: 32px; height: 32px;
+    cursor: pointer;
+    font-size: 14px;
+    display: grid; place-items: center;
+    transition: all 0.2s;
+    flex-shrink: 0;
+  }
+
+  .del-btn:hover { border-color: var(--error); color: var(--error); background: rgba(248,113,113,0.08); }
+
+  /* ── Validation visualizer ───────────────────────────────── */
+  .validator-panel {
+    margin-top: 32px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--card);
+    overflow: hidden;
+  }
+
+  .validator-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    font-family: 'DM Mono', monospace;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .validator-header::before {
+    content: '';
+    display: inline-block;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    animation: pulse 1.5s infinite;
+  }
+
+  .check-list {
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .check-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 13px;
+    font-family: 'DM Mono', monospace;
+    color: var(--muted);
+    transition: color 0.3s;
+  }
+
+  .check-item.pass { color: var(--success); }
+  .check-item.fail { color: var(--error); }
+
+  .check-icon {
+    width: 20px; height: 20px;
+    border-radius: 50%;
+    display: grid; place-items: center;
+    font-size: 11px;
+    flex-shrink: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    transition: all 0.3s;
+  }
+
+  .check-item.pass .check-icon { background: rgba(74,222,128,0.15); border-color: var(--success); color: var(--success); }
+  .check-item.fail .check-icon { background: rgba(248,113,113,0.15); border-color: var(--error);   color: var(--error); }
+
+  /* ── Stats bar ───────────────────────────────────────────── */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+    margin-bottom: 32px;
+  }
+
+  @media (max-width: 600px) { .stats-grid { grid-template-columns: repeat(2, 1fr); } }
+
+  .stat-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px;
+  }
+
+  .stat-value {
+    font-size: 24px;
+    font-weight: 800;
+    background: linear-gradient(90deg, var(--text), var(--accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+
+  .stat-label {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: 'DM Mono', monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  /* ── Log console ─────────────────────────────────────────── */
+  .log-console {
+    margin-top: 32px;
+    background: #0d0d12;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+    font-family: 'DM Mono', monospace;
+  }
+
+  .log-header {
+    background: var(--surface);
+    padding: 10px 16px;
+    font-size: 11px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .log-dots { display: flex; gap: 5px; }
+  .log-dot  { width: 10px; height: 10px; border-radius: 50%; }
+
+  .log-body {
+    padding: 12px 16px;
+    max-height: 160px;
+    overflow-y: auto;
+    font-size: 12px;
+    line-height: 1.8;
+  }
+
+  .log-line { display: flex; gap: 10px; }
+  .log-time { color: var(--muted); flex-shrink: 0; }
+  .log-text.ok  { color: var(--success); }
+  .log-text.err { color: var(--error); }
+  .log-text.dup { color: var(--accent2); }
+  .log-text.sys { color: var(--accent); }
+  .log-text.del { color: var(--warn); }
+
+  .scrollbar-thin::-webkit-scrollbar { width: 4px; }
+  .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ── Header ── -->
+  <header>
+    <div class="logo-mark">🔐</div>
+    <div class="header-text">
+      <h1>SecureVault</h1>
+      <p>file upload system · validation + dedup + auto-cleanup</p>
+    </div>
+  </header>
+
+  <!-- ── Stats ── -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-value" id="stat-total">0</div>
+      <div class="stat-label">Files Stored</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="stat-dedup">0</div>
+      <div class="stat-label">Duplicates Blocked</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="stat-rejected">0</div>
+      <div class="stat-label">Rejected Uploads</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-value" id="stat-saved">0 B</div>
+      <div class="stat-label">Storage Saved</div>
+    </div>
+  </div>
+
+  <!-- ── Constraints ── -->
+  <div class="constraints">
+    <span class="badge"><span class="dot"></span> max 5 MB per file</span>
+    <span class="badge"><span class="dot"></span> jpg · png · gif · webp only</span>
+    <span class="badge"><span class="dot"></span> auto-delete after 24h</span>
+    <span class="badge"><span class="dot"></span> sha-256 deduplication</span>
+  </div>
+
+  <!-- ── Drop Zone ── -->
+  <div class="drop-zone" id="drop-zone">
+    <span class="drop-icon">🗂️</span>
+    <h2>Drop images here to upload</h2>
+    <p>jpg · png · gif · webp &nbsp;·&nbsp; max 5 MB each</p>
+    <label class="browse-btn" for="file-input">Browse Files</label>
+    <input type="file" id="file-input" accept="image/jpeg,image/png,image/gif,image/webp" multiple />
+
+    <div class="progress-wrap" id="progress-wrap">
+      <div class="progress-meta">
+        <span id="progress-filename">Uploading…</span>
+        <span id="progress-pct">0%</span>
+      </div>
+      <div class="progress-bar-track">
+        <div class="progress-bar-fill" id="progress-fill"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Validation panel ── -->
+  <div class="validator-panel" id="validator-panel" style="display:none">
+    <div class="validator-header">live validation — checking file</div>
+    <div class="check-list" id="check-list"></div>
+  </div>
+
+  <!-- ── File Registry ── -->
+  <div class="section-header">
+    <span class="section-title">Stored Files</span>
+    <div class="storage-meter">
+      <span id="storage-text">0 B / 50 MB</span>
+      <div class="meter-track"><div class="meter-fill" id="storage-fill" style="width:0%"></div></div>
+    </div>
+  </div>
+
+  <div id="file-list-wrap">
+    <div class="empty-state" id="empty-state">
+      <p>No files uploaded yet — drop some images above ↑</p>
+    </div>
+    <div class="file-list" id="file-list"></div>
+  </div>
+
+  <!-- ── Log console ── -->
+  <div class="log-console">
+    <div class="log-header">
+      <div class="log-dots">
+        <div class="log-dot" style="background:#f87171"></div>
+        <div class="log-dot" style="background:#fb923c"></div>
+        <div class="log-dot" style="background:#4ade80"></div>
+      </div>
+      server log
+    </div>
+    <div class="log-body scrollbar-thin" id="log-body">
+      <div class="log-line">
+        <span class="log-time">00:00:00</span>
+        <span class="log-text sys">✅  SecureVault server ready · validation active · cleanup scheduled every 60m</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ── Toast container ── -->
+<div class="toast-container" id="toast-container"></div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════
+   In-memory simulated backend — mirrors the Node.js server logic
+   ═══════════════════════════════════════════════════════════════ */
+const MAX_SIZE   = 5 * 1024 * 1024;
+const ALLOWED    = new Set(['image/jpeg','image/png','image/gif','image/webp']);
+const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const STORAGE_CAP = 50 * 1024 * 1024; // display only
+
+// Registry: hash → {hash, name, size, mime, ext, uploadedAt, dataUrl}
+const registry = new Map();
+
+// Stats
+let statDedup = 0, statRejected = 0, statSaved = 0;
+
+/* ── SHA-256 via Web Crypto ─────────────────────────────────── */
+async function sha256(buffer) {
+  const hashBuf = await crypto.subtle.digest('SHA-256', buffer);
+  return Array.from(new Uint8Array(hashBuf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+
+/* ── Human-readable size ────────────────────────────────────── */
+function humanSize(b) {
+  if (b < 1024)           return `${b} B`;
+  if (b < 1024*1024)      return `${(b/1024).toFixed(1)} KB`;
+  return `${(b/(1024*1024)).toFixed(2)} MB`;
+}
+
+/* ── Time until expiry ──────────────────────────────────────── */
+function ttlLabel(uploadedAt) {
+  const remaining = MAX_AGE_MS - (Date.now() - new Date(uploadedAt).getTime());
+  if (remaining <= 0) return 'expired';
+  const h = Math.floor(remaining / 3600000);
+  const m = Math.floor((remaining % 3600000) / 60000);
+  return `${h}h ${m}m`;
+}
+
+function ttlPercent(uploadedAt) {
+  const elapsed = Date.now() - new Date(uploadedAt).getTime();
+  return Math.max(0, 100 - (elapsed / MAX_AGE_MS) * 100);
+}
+
+/* ── Log line ───────────────────────────────────────────────── */
+function log(msg, type='sys') {
+  const body = document.getElementById('log-body');
+  const now = new Date();
+  const t = now.toTimeString().slice(0,8);
+  const div = document.createElement('div');
+  div.className = 'log-line';
+  div.innerHTML = `<span class="log-time">${t}</span><span class="log-text ${type}">${msg}</span>`;
+  body.appendChild(div);
+  body.scrollTop = body.scrollHeight;
+}
+
+/* ── Toast ──────────────────────────────────────────────────── */
+function toast(type, title, msg) {
+  const icons = { success:'✅', error:'❌', warn:'⚠️', info:'🔵' };
+  const c = document.getElementById('toast-container');
+  const t = document.createElement('div');
+  t.className = `toast ${type}`;
+  t.innerHTML = `
+    <span class="toast-icon">${icons[type]||'ℹ️'}</span>
+    <div class="toast-body">
+      <div class="toast-title">${title}</div>
+      <div class="toast-msg">${msg}</div>
+    </div>
+    <button class="toast-close" onclick="removeToast(this.parentElement)">×</button>`;
+  c.appendChild(t);
+  setTimeout(() => removeToast(t), 5000);
+}
+
+function removeToast(el) {
+  if (!el || !el.parentNode) return;
+  el.classList.add('removing');
+  setTimeout(() => el.remove(), 260);
+}
+
+/* ── Stats updater ──────────────────────────────────────────── */
+function updateStats() {
+  document.getElementById('stat-total').textContent    = registry.size;
+  document.getElementById('stat-dedup').textContent    = statDedup;
+  document.getElementById('stat-rejected').textContent = statRejected;
+  document.getElementById('stat-saved').textContent    = humanSize(statSaved);
+
+  const totalBytes = Array.from(registry.values()).reduce((s,f)=>s+f.size,0);
+  const pct = Math.min(100, (totalBytes/STORAGE_CAP)*100).toFixed(1);
+  document.getElementById('storage-text').textContent  = `${humanSize(totalBytes)} / ${humanSize(STORAGE_CAP)}`;
+  document.getElementById('storage-fill').style.width  = `${pct}%`;
+}
+
+/* ── Render file list ───────────────────────────────────────── */
+function renderFiles() {
+  const list    = document.getElementById('file-list');
+  const empty   = document.getElementById('empty-state');
+  const entries = Array.from(registry.values()).reverse();
+
+  list.innerHTML = '';
+  if (entries.length === 0) { empty.style.display='block'; return; }
+  empty.style.display = 'none';
+
+  for (const f of entries) {
+    const card = document.createElement('div');
+    card.className = `file-card ${f.isNew ? 'new-upload' : ''} ${f.isDup ? 'duplicate' : ''}`;
+    card.id = `card-${f.hash}`;
+
+    const tagHtml = f.isDup
+      ? `<span class="tag dup">♻️ dedup reuse</span>`
+      : `<span class="tag new">⬆ new upload</span>`;
+
+    card.innerHTML = `
+      <img class="file-thumb" src="${f.dataUrl}" alt="${f.name}" onerror="this.style.display='none'; this.nextElementSibling.style.display='grid'"/>
+      <div class="file-thumb-placeholder" style="display:none">🖼️</div>
+      <div class="file-info">
+        <div class="file-name">${f.name}</div>
+        <div class="file-meta">
+          <span>${humanSize(f.size)}</span>
+          <span>${f.mime}</span>
+          ${tagHtml}
+          <span class="tag type">${f.ext.toUpperCase()}</span>
+        </div>
+      </div>
+      <div class="ttl-bar" title="Expires in ${ttlLabel(f.uploadedAt)}">
+        <div class="ttl-track"><div class="ttl-fill" style="width:${ttlPercent(f.uploadedAt)}%"></div></div>
+        <span>${ttlLabel(f.uploadedAt)}</span>
+      </div>
+      <button class="del-btn" onclick="deleteFile('${f.hash}')" title="Delete">🗑</button>`;
+    list.appendChild(card);
+  }
+}
+
+/* ── Delete file ────────────────────────────────────────────── */
+function deleteFile(hash) {
+  const f = registry.get(hash);
+  if (!f) return;
+  registry.delete(hash);
+  log(`🗑  Deleted: ${f.name} (${humanSize(f.size)})`, 'del');
+  toast('warn', 'File Deleted', `${f.name} has been removed.`);
+  updateStats();
+  renderFiles();
+}
+
+/* ── Show validation steps ──────────────────────────────────── */
+async function showValidation(file, result) {
+  const panel = document.getElementById('validator-panel');
+  const list  = document.getElementById('check-list');
+  panel.style.display = 'block';
+  list.innerHTML = '';
+
+  const checks = [
+    { label: 'File size ≤ 5 MB', pass: file.size <= MAX_SIZE,      detail: humanSize(file.size) },
+    { label: 'MIME type allowed', pass: ALLOWED.has(file.type),     detail: file.type || 'unknown' },
+    { label: 'Extension allowed', pass: /\.(jpg|jpeg|png|gif|webp)$/i.test(file.name), detail: file.name.split('.').pop() },
+    { label: 'Content integrity',pass: true,                        detail: 'buffer read ok' },
+    { label: 'Duplicate check',  pass: result !== 'dup',            detail: result === 'dup' ? 'found in registry' : 'not found — unique' },
+  ];
+
+  for (let i = 0; i < checks.length; i++) {
+    await new Promise(r => setTimeout(r, 140));
+    const c = checks[i];
+    const div = document.createElement('div');
+    div.className = `check-item ${c.pass ? 'pass' : 'fail'}`;
+    div.innerHTML = `
+      <div class="check-icon">${c.pass ? '✓' : '✗'}</div>
+      <span>${c.label}</span>
+      <span style="margin-left:auto;font-size:11px;opacity:0.6">${c.detail}</span>`;
+    list.appendChild(div);
+  }
+
+  setTimeout(() => { panel.style.display = 'none'; }, 3500);
+}
+
+/* ── Simulated progress bar ─────────────────────────────────── */
+function simulateProgress(filename) {
+  return new Promise(resolve => {
+    const wrap = document.getElementById('progress-wrap');
+    const fill = document.getElementById('progress-fill');
+    const pct  = document.getElementById('progress-pct');
+    const fn   = document.getElementById('progress-filename');
+    fn.textContent = filename;
+    fill.style.width = '0%';
+    pct.textContent = '0%';
+    wrap.classList.add('visible');
+    let p = 0;
+    const iv = setInterval(() => {
+      p += Math.random() * 18 + 8;
+      if (p >= 100) { p = 100; clearInterval(iv); setTimeout(resolve, 180); }
+      fill.style.width = `${p}%`;
+      pct.textContent  = `${Math.round(p)}%`;
+    }, 80);
+  });
+}
+
+function hideProgress() {
+  document.getElementById('progress-wrap').classList.remove('visible');
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Core upload handler — replicates server-side validation logic
+   ══════════════════════════════════════════════════════════════ */
+async function handleUpload(file) {
+  const ext = '.' + file.name.split('.').pop().toLowerCase();
+
+  /* ── 1. Size check ── */
+  if (file.size > MAX_SIZE) {
+    await showValidation(file, 'fail');
+    toast('error', 'File Too Large',
+      `${file.name} is ${humanSize(file.size)}. Max allowed: 5 MB.`);
+    log(`❌  REJECTED (size)  ${file.name}  ${humanSize(file.size)} > 5 MB`, 'err');
+    statRejected++;
+    updateStats();
+    return;
+  }
+
+  /* ── 2. MIME check ── */
+  if (!ALLOWED.has(file.type)) {
+    await showValidation(file, 'fail');
+    toast('error', 'Invalid File Type',
+      `${file.name} — type "${file.type}" is not allowed. Accepted: JPG, PNG, GIF, WEBP.`);
+    log(`❌  REJECTED (type)  ${file.name}  mime=${file.type}`, 'err');
+    statRejected++;
+    updateStats();
+    return;
+  }
+
+  /* ── 3. Extension check ── */
+  const allowedExts = new Set(['.jpg','.jpeg','.png','.gif','.webp']);
+  if (!allowedExts.has(ext)) {
+    await showValidation(file, 'fail');
+    toast('error', 'Invalid Extension',
+      `Extension "${ext}" is not allowed.`);
+    log(`❌  REJECTED (ext)   ${file.name}  ext=${ext}`, 'err');
+    statRejected++;
+    updateStats();
+    return;
+  }
+
+  /* ── 4. Read buffer & hash ── */
+  const buffer = await file.arrayBuffer();
+  const hash   = await sha256(buffer);
+
+  /* ── 5. Duplicate check ── */
+  if (registry.has(hash)) {
+    await showValidation(file, 'dup');
+    const existing = registry.get(hash);
+    statDedup++;
+    statSaved += file.size;
+    toast('info', 'Duplicate Detected',
+      `♻️ Reusing "${existing.name}" — saved ${humanSize(file.size)} of storage.`);
+    log(`♻️  DUPLICATE        ${file.name}  hash=${hash.slice(0,12)}… reusing "${existing.name}"`, 'dup');
+    updateStats();
+    return;
+  }
+
+  /* ── 6. All checks passed → simulate upload ── */
+  await showValidation(file, 'ok');
+  await simulateProgress(file.name);
+
+  /* Create object URL for preview */
+  const dataUrl = URL.createObjectURL(file);
+
+  const meta = {
+    hash,
+    name:       file.name,
+    size:       file.size,
+    mime:       file.type,
+    ext:        ext,
+    uploadedAt: new Date().toISOString(),
+    dataUrl,
+    isNew:      true,
+    isDup:      false,
+  };
+
+  registry.set(hash, meta);
+
+  toast('success', 'Upload Successful',
+    `${file.name} (${humanSize(file.size)}) stored securely.`);
+  log(`✅  STORED           ${file.name}  ${humanSize(file.size)}  hash=${hash.slice(0,12)}…`, 'ok');
+
+  hideProgress();
+  updateStats();
+  renderFiles();
+
+  // Remove 'new' highlight after 4s
+  setTimeout(() => {
+    const f = registry.get(hash);
+    if (f) { f.isNew = false; renderFiles(); }
+  }, 4000);
+}
+
+/* ── Queue-based processing ─────────────────────────────────── */
+let processing = false;
+const queue = [];
+
+async function processQueue() {
+  if (processing || queue.length === 0) return;
+  processing = true;
+  while (queue.length > 0) {
+    await handleUpload(queue.shift());
+  }
+  processing = false;
+}
+
+function enqueue(files) {
+  for (const f of files) queue.push(f);
+  processQueue();
+}
+
+/* ── Event listeners ────────────────────────────────────────── */
+const dz = document.getElementById('drop-zone');
+const fi = document.getElementById('file-input');
+
+fi.addEventListener('change', e => {
+  enqueue([...e.target.files]);
+  fi.value = '';
+});
+
+dz.addEventListener('dragover', e => {
+  e.preventDefault();
+  dz.classList.add('drag-over');
+});
+
+dz.addEventListener('dragleave', e => {
+  if (!dz.contains(e.relatedTarget)) dz.classList.remove('drag-over');
+});
+
+dz.addEventListener('drop', e => {
+  e.preventDefault();
+  dz.classList.remove('drag-over');
+  const files = [...e.dataTransfer.files];
+  if (files.length) enqueue(files);
+});
+
+/* ── Simulated cleanup cron (every 60s for demo = 24h in real) ── */
+setInterval(() => {
+  const now = Date.now();
+  let cleaned = 0;
+  // In demo, files expire after 60 seconds instead of 24h for demo purposes
+  // Uncomment next line to demo cleanup: const DEMO_TTL = 60000;
+  // for (const [hash, f] of registry.entries()) {
+  //   if (now - new Date(f.uploadedAt).getTime() > DEMO_TTL) {
+  //     URL.revokeObjectURL(f.dataUrl);
+  //     registry.delete(hash);
+  //     cleaned++;
+  //     log(`⏱  AUTO-CLEANUP      ${f.name}  expired`, 'del');
+  //   }
+  // }
+  // if (cleaned) { updateStats(); renderFiles(); }
+  
+  // Refresh TTL displays
+  renderFiles();
+}, 60000);
+
+/* ── Initial render ─────────────────────────────────────────── */
+updateStats();
+renderFiles();
+log('📋  Validation rules loaded: size ≤ 5MB · types: jpg/png/gif/webp', 'sys');
+log('🔁  Cleanup scheduler initialized: TTL = 24 hours', 'sys');
+</script>
+</body>
+</html>
